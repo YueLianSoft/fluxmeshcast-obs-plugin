@@ -1,0 +1,52 @@
+name: OBS plugin
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile without GPU tests
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package.ps1 -Compiler "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obs-release
+          path: |
+            build/dist
+            build/latest.json
+          if-no-files-found: error
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    concurrency: obs-oss
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: obs-release
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install oss2==2.19.1
+      - run: python scripts/publish.py
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_REGION: ${{ vars.OSS_REGION }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_UPLOAD_ENDPOINT: ${{ vars.OSS_UPLOAD_ENDPOINT }}

@@ -1,0 +1,14 @@
+; 插件用到的 libobs 导出函数。构建时据此生成导入库，不需要编译整个 OBS。
+; 插件新用到 libobs 函数时在这里补上。
+LIBRARY obs
+EXPORTS
+    blog
+    gs_get_device_obj
+    gs_get_device_type
+    gs_texture_get_obj
+    obs_add_main_rendered_callback
+    obs_enter_graphics
+    obs_get_main_texture
+    obs_get_video_frame_time
+    obs_leave_graphics
+    obs_remove_main_rendered_callback
