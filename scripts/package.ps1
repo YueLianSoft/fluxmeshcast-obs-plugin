@@ -4,7 +4,7 @@ Set-Location (Split-Path $PSScriptRoot)
 $dll = 'build\Release\fluxmeshcast-obs.dll'
 $version = (Get-Item $dll).VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or
-    !(Select-String CMakeLists.txt -SimpleMatch "VERSION $version LANGUAGES" -Quiet)) {
+    !(Select-String -Path CMakeLists.txt -SimpleMatch -Pattern "VERSION $version LANGUAGES" -Quiet)) {
     throw 'CMake and DLL versions must match'
 }
 if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {

@@ -24,9 +24,10 @@ Source: "..\LICENSE"; DestDir: "{app}"
 [Code]
 function InitializeSetup(): Boolean;
 var
-  Services, Processes: Variant;
+  Locator, Services, Processes: Variant;
 begin
-  Services := CreateOleObject('WbemScripting.SWbemLocator').ConnectServer('.', 'root\CIMV2');
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  Services := Locator.ConnectServer('.', 'root\CIMV2');
   Processes := Services.ExecQuery('SELECT Name FROM Win32_Process WHERE Name="obs64.exe"');
   Result := Processes.Count = 0;
   if not Result then
