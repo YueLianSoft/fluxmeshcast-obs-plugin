@@ -15,6 +15,8 @@ namespace {
 
 constexpr wchar_t kOwnerMutexName[] = L"Local\\FluxMeshCast.ObsVideo.v1.Owner";
 constexpr ULONGLONG kRetryIntervalMs = 1000;
+// 留出多次心跳余量；读端接入仍在下一帧响应。
+constexpr ULONGLONG kIdleUpdateMs = fmc_obs::kProducerTimeoutMs / 4;
 
 // 只允许当前用户访问，并把完整性级别标为中：OBS 以管理员身份运行时，
 // 普通权限的 FluxMeshCast 仍然能打开。
@@ -285,12 +287,21 @@ void Publisher::onFrameRendered()
         return;
     }
     const ULONGLONG now = GetTickCount64();
+    const auto active = [now](const volatile LONG64 &tick) {
+        const auto last = fmc_obs::readShared(tick);
+        return last > 0 && static_cast<LONG64>(now) - last <= fmc_obs::kConsumerTimeoutMs;
+    };
+    const bool videoWanted = active(block_->consumerTickMs);
+    const bool wanted = audio_ && active(audio_->consumerTickMs);
+    if (!videoWanted && !slots_[0].texture && wanted == audioConnected_
+        && now < nextIdleUpdateMs_) {
+        return;
+    }
+    nextIdleUpdateMs_ = now + kIdleUpdateMs;
     InterlockedExchange64(&block_->producerTickMs, static_cast<LONG64>(now));
 
     if (audio_) {
         InterlockedExchange64(&audio_->producerTickMs, static_cast<LONG64>(now));
-        const bool wanted = fmc_obs::isRecent(fmc_obs::readShared(audio_->consumerTickMs),
-                                               fmc_obs::kConsumerTimeoutMs);
         if (wanted && !audioConnected_) {
             const audio_convert_info format{48000, AUDIO_FORMAT_FLOAT, SPEAKERS_STEREO, false};
             obs_add_raw_audio_callback(0, &format, onAudio, audio_);
@@ -300,6 +311,11 @@ void Publisher::onFrameRendered()
         audioConnected_ = wanted;
     }
 
+    // 即使主画布暂不可用，也要及时释放已无读者的纹理。
+    if (!videoWanted && slots_[0].texture) {
+        blog(LOG_INFO, "[fluxmeshcast] no active reader, sharing paused");
+        releaseTextures();
+    }
     if (gs_get_device_type() != GS_DEVICE_DIRECT3D_11) {
         setState(State::UnsupportedRenderer);
         return;
@@ -328,12 +344,7 @@ void Publisher::onFrameRendered()
         return;
     }
 
-    if (!fmc_obs::isRecent(fmc_obs::readShared(block_->consumerTickMs),
-                           fmc_obs::kConsumerTimeoutMs)) {
-        if (slots_[0].texture) {
-            blog(LOG_INFO, "[fluxmeshcast] no active reader, sharing paused");
-        }
-        releaseTextures();
+    if (!videoWanted) {
         // 同时公布当前画布尺寸，客户端列表里可以直接显示。
         if (description_.state != State::Idle || description_.width != desc.Width
             || description_.height != desc.Height) {
@@ -376,6 +387,7 @@ void Publisher::close()
         UnmapViewOfFile(block_);
         block_ = nullptr;
     }
+    nextIdleUpdateMs_ = 0;
     for (HANDLE *handle : {&audioMapping_, &mapping_, &frameEvent_, &owner_}) {
         if (*handle != nullptr) {
             CloseHandle(*handle);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// 按需共享 OBS 主画布和第 1 音轨，供 FluxMeshCast 读取。
+// 按需共享 OBS 主画布和第 1 音轨，空闲时仅维护发现信息。
 #include "publisher.h"
 
 #include <obs-module.h>

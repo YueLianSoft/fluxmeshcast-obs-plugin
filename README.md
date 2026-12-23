@@ -22,7 +22,7 @@ OBS Studio 插件：把 OBS 主画布（节目输出）直接送给本机的 Flu
 
 ## 工作方式
 
-OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理之一，再通过共享内存通知 FluxMeshCast。FluxMeshCast 没有在读时不拷贝；它占着某张纹理时插件改用另一张，不会让 OBS 等待。协议见 `src/fmc_obs_protocol.h`。
+OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理之一，再通过共享内存通知 FluxMeshCast。空闲时不拷贝画面，每帧检查一次读端需求，每 500 毫秒更新一次画布信息。结束预览或采集后约 250 毫秒释放纹理，读端异常退出则约 3 秒后释放。客户端占着某张纹理时插件改用另一张，不会让 OBS 等待。协议见 `src/fmc_obs_protocol.h`。
 
 声音通过独立的共享内存传输（`src/fmc_obs_audio.h`）。仅在客户端请求时订阅第 1 音轨，输出 48 kHz 立体声。测试程序的 --run 模式提供 440 Hz 测试音。
 
@@ -35,6 +35,18 @@ OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理�
 ```
 
 首次构建会从 GitHub 拉取 OBS 30.0.0 的头文件。测试用模拟的 OBS 运行插件，需要显卡，不需要安装 OBS。
+
+关闭 OBS 和 FluxMeshCast 后可执行以下可选测试。它们占用同一套本地共享通道，请依次运行。用实际的 OBS 安装路径替换 $obsRoot。真实运行时测试只启动 libobs 的空白画布，不加载个人配置、不推流、不录制。
+
+```powershell
+$obsRoot = 'C:/Program Files/obs-studio'
+$plugin = 'build/Release/fluxmeshcast-obs.dll'
+./build/Release/fake-obs-host.exe --idle-bench $plugin
+python tests/soak_obs.py $obsRoot $plugin build/soak.csv --seconds 1800
+python tests/soak_obs.py $obsRoot $plugin build/baseline.csv --baseline --seconds 1800
+```
+
+空闲微基准在模拟宿主中连续触发渲染回调，报告每批平均耗时的中位数及主纹理查询次数。真实运行时测试每分钟轮换空闲、画面、音画同时发布、仅音频和断开状态，直接写入读端心跳，采样发布计数和进程资源。CSV 内存与显存列单位为字节，包括宿主和运行时。对照模式使用同样的空白画布，不加载插件。测试不校验画面像素或音频内容，内容验证使用下方模拟宿主与客户端联调。
 
 与 FluxMeshCast 客户端联调时，可以用模拟的 OBS 代替真的：
 

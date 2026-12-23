@@ -84,6 +84,20 @@ inline std::int64_t readShared(const volatile LONG64 &value)
     return result;
 }
 
+// 读端正常离开时只缩短自己的最后一次心跳。保留短暂交接期，避免缩略图
+// 切换到正式采集时反复创建纹理，也让并发读端有时间刷新心跳。
+inline void retireConsumer(volatile LONG64 &tick, LONG64 lastBeat)
+{
+    constexpr LONG64 graceMs = 250;
+    if (lastBeat == 0) {
+        return;
+    }
+    const auto shortened = static_cast<LONG64>(GetTickCount64()) - kConsumerTimeoutMs + graceMs;
+    if (shortened < lastBeat) {
+        InterlockedCompareExchange64(&tick, shortened, lastBeat);
+    }
+}
+
 inline void writeDescription(SharedBlock &block, const Description &description)
 {
     InterlockedIncrement(&block.sequence);

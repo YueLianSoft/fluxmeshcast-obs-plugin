@@ -67,7 +67,28 @@ FAKE_EXPORT void blog(int, const char *format, ...)
 FAKE_EXPORT void *gs_get_device_obj() { return g_device.Get(); }
 FAKE_EXPORT int gs_get_device_type() { return 2; }
 FAKE_EXPORT void *gs_texture_get_obj(void *texture) { return texture; }
-FAKE_EXPORT void *obs_get_main_texture() { return g_canvas.Get(); }
+static unsigned canvasQueries = 0;
+FAKE_EXPORT void *obs_get_main_texture()
+{
+    ++canvasQueries;
+    return g_canvas.Get();
+}
+unsigned fakeObsCanvasQueries() { return canvasQueries; }
+
+// 只测渲染回调，不计入清屏、提交和等待帧的耗时。
+std::int64_t fakeObsIdleBatch(unsigned count)
+{
+    std::scoped_lock lock(g_graphics);
+    const auto start = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < count; ++i) {
+        ++g_videoTime;
+        for (const auto &[callback, param] : g_callbacks) {
+            callback(param);
+        }
+    }
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - start).count();
+}
 FAKE_EXPORT std::uint64_t obs_get_video_frame_time() { return g_videoTime; }
 FAKE_EXPORT void obs_enter_graphics() { g_graphics.lock(); }
 FAKE_EXPORT void obs_leave_graphics() { g_graphics.unlock(); }

@@ -40,6 +40,7 @@ private:
     HANDLE frameEvent_ = nullptr;
     fmc_obs::SharedBlock *block_ = nullptr;
     ULONGLONG nextOpenAttemptMs_ = 0;
+    ULONGLONG nextIdleUpdateMs_ = 0;
     ULONGLONG nextCreateAttemptMs_ = 0;
 
     fmc_obs::Description description_{};

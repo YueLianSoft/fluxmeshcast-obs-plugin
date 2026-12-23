@@ -67,6 +67,12 @@ struct Reader {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
 
+    ~Reader()
+    {
+        if (block) UnmapViewOfFile(block);
+        if (mapping) CloseHandle(mapping);
+    }
+
     bool open()
     {
         mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, fmc_obs::kMappingName);
@@ -143,6 +149,10 @@ int selfTest(const char *path)
     }
     fakeObsRenderFrame(0x102030);
 
+    const auto queries = fakeObsCanvasQueries();
+    fakeObsIdleBatch(1000);
+    expect(fakeObsCanvasQueries() - queries <= 1, "idle frames skip canvas queries");
+
     fmc_obs::AudioReader audio;
     float input[2048]{0.25f, -0.5f};
     float output[fmc_obs::AudioBlock::capacity * 2]{};
@@ -156,6 +166,14 @@ int selfTest(const char *path)
                "interleaved stereo survives wrap");
         expect(audio.read(output) == 0, "samples consumed once");
     }
+
+    audio.reset();
+    Sleep(320);
+    fakeObsRenderFrame(0x102030);
+    expect(!fakeObsMix(input, 1024), "audio stops promptly after a normal disconnect");
+    expect(audio.read(output) == 0, "reopened reader skips buffered samples");
+    fakeObsRenderFrame(0x102030);
+    expect(fakeObsMix(input, 1024), "audio reconnect wakes immediately");
 
     Reader reader;
     expect(reader.open(), "reader opens channel");
@@ -215,6 +233,20 @@ int selfTest(const char *path)
     fakeObsRenderFrame(0x000001);
     expect(reader.describe().state == State::Idle, "stops when the reader goes away");
 
+    reader.beat();
+    fakeObsRenderFrame(0x234567);
+    expect(reader.centerPixel() == 0x234567, "idle publisher wakes on the next frame");
+    const auto beat = fmc_obs::readShared(reader.block->consumerTickMs);
+    fmc_obs::retireConsumer(reader.block->consumerTickMs, beat - 1);
+    expect(fmc_obs::readShared(reader.block->consumerTickMs) == beat,
+           "older reader cannot shorten a newer heartbeat");
+    fmc_obs::retireConsumer(reader.block->consumerTickMs, beat);
+    fakeObsRenderFrame(0x234567);
+    expect(reader.describe().state == State::Streaming, "short handoff keeps textures alive");
+    Sleep(320);
+    fakeObsRenderFrame(0x234567);
+    expect(reader.describe().state == State::Idle, "preview releases textures promptly");
+
     plugin.unload();
     expect(!audio.available() && !fakeObsMix(input, 1024), "audio disconnected on unload");
     expect(fakeObsCallbackCount() == 0, "callback removed on unload");
@@ -222,6 +254,27 @@ int selfTest(const char *path)
     fakeObsStop();
     printf("%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
+}
+
+int idleBench(const char *path)
+{
+    Plugin plugin;
+    if (!fakeObsStart()) return 1;
+    fakeObsSetCanvas(1920, 1080, false);
+    if (!plugin.load(path)) return 1;
+    fakeObsRenderFrame(0x123456);
+    fakeObsIdleBatch(10000);
+    const auto before = fakeObsCanvasQueries();
+    constexpr unsigned count = 100000;
+    std::vector<std::int64_t> times;
+    for (int i = 0; i < 21; ++i) times.push_back(fakeObsIdleBatch(count));
+    std::sort(times.begin(), times.end());
+    printf("idle median %.2f ns/callback, %u canvas queries for %zu callbacks\n",
+           static_cast<double>(times[times.size() / 2]) / count,
+           fakeObsCanvasQueries() - before, times.size() * count);
+    plugin.unload();
+    fakeObsStop();
+    return 0;
 }
 
 int run(int argc, char **argv)
@@ -286,12 +339,15 @@ int run(int argc, char **argv)
 int main(int argc, char **argv)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc >= 3 && strcmp(argv[1], "--idle-bench") == 0) {
+        return idleBench(argv[2]);
+    }
     if (argc >= 3 && strcmp(argv[1], "--self-test") == 0) {
         return selfTest(argv[2]);
     }
     if (argc >= 4 && strcmp(argv[1], "--run") == 0) {
         return run(argc, argv);
     }
-    printf("usage: fake-obs-host --self-test <plugin.dll> | --run <plugin.dll> <seconds> [WxH] [hdr]\n");
+    printf("usage: fake-obs-host --self-test <plugin.dll> | --idle-bench <plugin.dll> | --run <plugin.dll> <seconds> [WxH] [hdr]\n");
     return 2;
 }

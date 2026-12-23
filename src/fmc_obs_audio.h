@@ -45,7 +45,13 @@ public:
 
     void reset()
     {
-        if (block_) UnmapViewOfFile(block_);
+        if (block_) {
+            if (generation_ == block_->generation) {
+                retireConsumer(block_->consumerTickMs, lastBeat_);
+            }
+            UnmapViewOfFile(block_);
+        }
+        lastBeat_ = 0;
         block_ = nullptr;
     }
 
@@ -73,7 +79,8 @@ public:
     unsigned read(float (&output)[AudioBlock::capacity * 2])
     {
         if (!available()) return 0;
-        InterlockedExchange64(&block_->consumerTickMs, GetTickCount64());
+        lastBeat_ = static_cast<LONG64>(GetTickCount64());
+        InterlockedExchange64(&block_->consumerTickMs, lastBeat_);
         const LONG before = block_->sequence;
         MemoryBarrier();
         if (before & 1) return 0;
@@ -96,5 +103,6 @@ private:
     AudioBlock *block_ = nullptr;
     LONG generation_ = 0;
     LONG64 cursor_ = 0;
+    LONG64 lastBeat_ = 0;
 };
 } // namespace fmc_obs
