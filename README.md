@@ -1,40 +1,80 @@
-# fluxmeshcast-obs
+# FluxMeshCast OBS Plugin
 
-OBS Studio 插件：把 OBS 主画布（节目输出）直接送给本机的 FluxMeshCast，不用开推流、录制、虚拟摄像头或投影窗口。
+**OBS Studio × FluxMeshCast · 直接共享 OBS 画面与混音**
 
-## 使用
+[![OBS Studio](https://img.shields.io/badge/OBS%20Studio-30.0%2B-302E31)](https://obsproject.com/)
+![Platform](https://img.shields.io/badge/Windows-x64-0078D4)
+[![License](https://img.shields.io/badge/License-GPL--2.0--or--later-blue)](LICENSE)
 
-1. 退出 OBS，运行官网提供的 EXE 安装程序。便携版解压 ZIP 到 OBS 根目录。源码构建后也可运行 `scripts\install.ps1`。
-2. 启动 OBS，再打开 FluxMeshCast 的共享页，在“显示器”标签里选择“OBS 画面”。列表里没有时点“刷新”。
-3. 在 FluxMeshCast 的“声音来源”中选择“OBS 混音”（Pro），即可独立共享 OBS 第 1 音轨。请在高级音频属性中勾选要共享的来源。
+FluxMeshCast OBS Plugin 将 OBS Studio 的主画布（节目输出）直接提供给同一台电脑上的 FluxMeshCast，无需开启 OBS 推流、录制、虚拟摄像头或投影窗口。
 
-便携模式的 OBS 只加载自己目录里的插件，安装时加 `-PortableObs <OBS 根目录>`。
+## 下载
 
-移除：`scripts\install.ps1 -Uninstall`，便携版同样要带 `-PortableObs`。
+| 安装方式 | 下载 |
+| --- | --- |
+| Windows x64 安装程序（推荐） | [EXE 安装包 v0.2.0](https://download.fmc.yueliansoft.com/plugins/obs/releases/v0.2.0/fluxmeshcast-obs-setup-x64.exe) |
+| OBS 便携版 | [ZIP 插件包 v0.2.0](https://download.fmc.yueliansoft.com/plugins/obs/releases/v0.2.0/fluxmeshcast-obs-x64.zip) |
+| 校验文件 | [SHA-256 校验值](https://download.fmc.yueliansoft.com/plugins/obs/releases/v0.2.0/SHA256SUMS.txt) |
 
-要求 64 位 Windows 版 OBS 30.0 或更新版本。OBS 的安全模式不加载第三方插件。
+[最新版本信息](https://download.fmc.yueliansoft.com/plugins/obs/latest.json) · [更新记录](https://download.fmc.yueliansoft.com/plugins/obs/changelog.json)
 
-## 当前限制
+## 功能
 
-- 只支持 SDR 画布（8 位）。HDR 画布会在 FluxMeshCast 里提示不支持。
-- 传的是画布分辨率，不是“输出（缩放）分辨率”。
-- 同时开多个 OBS 时，只有先启动的那个提供画面。
+- **直接共享 OBS 画面**：在 FluxMeshCast 共享页选择 OBS 画面，传输 OBS 的主画布。
+- **OBS 混音（Pro）**：可独立共享 OBS 第 1 音轨，按需选择希望分享的音频来源。
+- **GPU 共享纹理**：利用 Direct3D 11 和共享内存与本机客户端交换画面，空闲时不拷贝画面。
+- **按需工作**：仅在客户端预览或采集时发布画面，仅在请求音频时订阅混音。
 
-## 工作方式
+## 系统要求
 
-OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理之一，再通过共享内存通知 FluxMeshCast。空闲时不拷贝画面，每帧检查一次读端需求，每 500 毫秒更新一次画布信息。结束预览或采集后约 250 毫秒释放纹理，读端异常退出则约 3 秒后释放。客户端占着某张纹理时插件改用另一张，不会让 OBS 等待。协议见 `src/fmc_obs_protocol.h`。
+- Windows x64
+- 64 位 OBS Studio 30.0 或更新版本
+- 支持 OBS 画面／相应混音功能的 FluxMeshCast 客户端
+- 混音功能需要 FluxMeshCast Pro
 
-声音通过独立的共享内存传输（`src/fmc_obs_audio.h`）。仅在客户端请求时订阅第 1 音轨，输出 48 kHz 立体声。测试程序的 --run 模式提供 440 Hz 测试音。
+## 快速开始
 
-## 构建与测试
+1. 退出 OBS，运行上方 EXE 安装程序。便携版用户可将 ZIP 解压到 OBS 根目录。
+2. 启动 OBS，配置希望共享的场景。
+3. 打开 FluxMeshCast 的共享页，在「显示器」标签中选择「OBS 画面」。如果未显示，点击「刷新」。
+4. 如需共享 OBS 混音，在 FluxMeshCast 的「声音来源」选择「OBS 混音」，并在 OBS 高级音频属性中将所需音频来源分配到第 1 音轨。
 
-需要带 C++ 工具的 Visual Studio 或生成工具，以及 Git：
+> 不需要在 OBS 中开始推流或录制。FluxMeshCast 负责后续共享。
+
+### 常见问题
+
+- **为什么找不到 OBS 画面？** 确认 OBS 已启动、插件已安装且没有使用 OBS 安全模式（安全模式不会加载第三方插件）；再在 FluxMeshCast 中刷新列表。
+- **为什么没有 OBS 混音？** 确认客户端支持该功能、账号具有 Pro 权益，并且相关音频来源已分配到 OBS 第 1 音轨。
+- **支持 HDR 吗？** 目前仅支持 8 位 SDR 画布，HDR 会被客户端提示为不支持。
+- **输出分辨率是多少？** 插件传输 OBS 画布分辨率，而不是「输出（缩放）分辨率」。
+- **同时打开多个 OBS 实例怎么办？** 目前只有先启动的实例提供画面。
+
+## 开发与构建
+
+需要 Git、带 C++ 工具及 CMake/Ninja 的 Visual Studio 或 Visual Studio Build Tools，以及用于 GPU 测试的显卡。
 
 ```powershell
 .\scripts\build.ps1 -Test
 ```
 
-首次构建会从 GitHub 拉取 OBS 30.0.0 的头文件。测试用模拟的 OBS 运行插件，需要显卡，不需要安装 OBS。
+首次构建会拉取固定版本的 OBS 30.0.0 头文件。构建产物为 `build/Release/fluxmeshcast-obs.dll`。测试使用模拟 OBS 宿主，无需安装 OBS。
+
+源码构建后可通过脚本安装和卸载（执行前先退出 OBS）：
+
+```powershell
+.\scripts\install.ps1
+.\scripts\install.ps1 -Uninstall
+```
+
+便携模式请追加 `-PortableObs <OBS 根目录>`；便携版 OBS 只加载自己目录中的插件。
+
+## 技术实现
+
+OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理之一，再通过共享内存通知 FluxMeshCast。空闲时不拷贝画面，每帧检查一次读端需求，每 500 毫秒更新一次画布信息。结束预览或采集后约 250 毫秒释放纹理，读端异常退出则约 3 秒后释放。客户端占着某张纹理时插件改用另一张，不会让 OBS 等待。协议见 `src/fmc_obs_protocol.h`。
+
+声音通过独立的共享内存传输（`src/fmc_obs_audio.h`）。仅在客户端请求时订阅第 1 音轨，输出 48 kHz 立体声。测试程序的 --run 模式提供 440 Hz 测试音。
+
+## 进阶测试
 
 关闭 OBS 和 FluxMeshCast 后可执行以下可选测试。它们占用同一套本地共享通道，请依次运行。用实际的 OBS 安装路径替换 $obsRoot。真实运行时测试只启动 libobs 的空白画布，不加载个人配置、不推流、不录制。
 
@@ -56,9 +96,14 @@ python tests/soak_obs.py $obsRoot $plugin build/baseline.csv --baseline --second
 
 ## 许可
 
-插件以 GPL-2.0-or-later 发布，见 `LICENSE`。`src/fmc_obs_protocol.h` 单独以 MIT 许可发布，供 FluxMeshCast 客户端使用。
+插件采用 GPL-2.0-or-later 许可，详见 [LICENSE](LICENSE)。协议头文件 [fmc_obs_protocol.h](src/fmc_obs_protocol.h) 与 [fmc_obs_audio.h](src/fmc_obs_audio.h) 单独以 MIT 许可发布。
 
-## GitHub Actions 发布
+## 反馈
+
+遇到问题时，欢迎在 [Issues](https://github.com/YueLianSoft/fluxmeshcast-obs-plugin/issues) 中反馈，并提供 Windows、OBS 与 FluxMeshCast 版本、复现步骤及必要的脱敏日志。
+
+<details>
+<summary>维护者：GitHub Actions 构建与发布</summary>
 
 在仓库 Actions Secrets 中设置 OSS_ACCESS_KEY_ID 和 OSS_ACCESS_KEY_SECRET。
 仅授予目标桶 plugins/obs/* 的读写权限。在 Actions Variables 中设置 OSS_BUCKET、OSS_REGION。
@@ -69,3 +114,5 @@ python tests/soak_obs.py $obsRoot $plugin build/baseline.csv --baseline --second
 手动触发工作流只生成构建产物。推送匹配版本的 vX.Y.Z 标签才会发布，已有版本禁止覆盖。
 下载目录为 plugins/obs/releases/vX.Y.Z/，清单位于 plugins/obs/latest.json 和 plugins/obs/changelog.json。
 若上传部分失败，请用同一份 Actions 产物重试发布任务。安装包未做 Authenticode 签名。
+
+</details>
