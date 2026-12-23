@@ -4,13 +4,14 @@
 // fake-obs-host --run <插件.dll> <秒> [WxH] [hdr]   模拟一个运行中的 OBS，供客户端联调；
 //                                                   每秒换一种颜色，运行一半时画布变为 1280x720
 #include "fake_obs.h"
-#include "fmc_obs_protocol.h"
+#include "fmc_obs_audio.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -65,6 +66,12 @@ struct Reader {
     fmc_obs::SharedBlock *block = nullptr;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
+
+    ~Reader()
+    {
+        if (block) UnmapViewOfFile(block);
+        if (mapping) CloseHandle(mapping);
+    }
 
     bool open()
     {
@@ -142,6 +149,32 @@ int selfTest(const char *path)
     }
     fakeObsRenderFrame(0x102030);
 
+    const auto queries = fakeObsCanvasQueries();
+    fakeObsIdleBatch(1000);
+    expect(fakeObsCanvasQueries() - queries <= 1, "idle frames skip canvas queries");
+
+    fmc_obs::AudioReader audio;
+    float input[2048]{0.25f, -0.5f};
+    float output[fmc_obs::AudioBlock::capacity * 2]{};
+    expect(!fakeObsMix(input, 1024), "no audio callback without demand");
+    expect(audio.available() && audio.read(output) == 0, "audio opens idle");
+    fakeObsRenderFrame(0x102030);
+    for (int i = 0; i < 12; ++i) {
+        input[0] = i / 16.0f;
+        expect(fakeObsMix(input, 1000), "track one connected with stereo float conversion");
+        expect(audio.read(output) == 1000 && output[0] == input[0] && output[1] == input[1],
+               "interleaved stereo survives wrap");
+        expect(audio.read(output) == 0, "samples consumed once");
+    }
+
+    audio.reset();
+    Sleep(320);
+    fakeObsRenderFrame(0x102030);
+    expect(!fakeObsMix(input, 1024), "audio stops promptly after a normal disconnect");
+    expect(audio.read(output) == 0, "reopened reader skips buffered samples");
+    fakeObsRenderFrame(0x102030);
+    expect(fakeObsMix(input, 1024), "audio reconnect wakes immediately");
+
     Reader reader;
     expect(reader.open(), "reader opens channel");
     if (g_failures != 0) {
@@ -200,12 +233,48 @@ int selfTest(const char *path)
     fakeObsRenderFrame(0x000001);
     expect(reader.describe().state == State::Idle, "stops when the reader goes away");
 
+    reader.beat();
+    fakeObsRenderFrame(0x234567);
+    expect(reader.centerPixel() == 0x234567, "idle publisher wakes on the next frame");
+    const auto beat = fmc_obs::readShared(reader.block->consumerTickMs);
+    fmc_obs::retireConsumer(reader.block->consumerTickMs, beat - 1);
+    expect(fmc_obs::readShared(reader.block->consumerTickMs) == beat,
+           "older reader cannot shorten a newer heartbeat");
+    fmc_obs::retireConsumer(reader.block->consumerTickMs, beat);
+    fakeObsRenderFrame(0x234567);
+    expect(reader.describe().state == State::Streaming, "short handoff keeps textures alive");
+    Sleep(320);
+    fakeObsRenderFrame(0x234567);
+    expect(reader.describe().state == State::Idle, "preview releases textures promptly");
+
     plugin.unload();
+    expect(!audio.available() && !fakeObsMix(input, 1024), "audio disconnected on unload");
     expect(fakeObsCallbackCount() == 0, "callback removed on unload");
     expect(fmc_obs::readShared(reader.block->producerTickMs) == 0, "unload marks producer gone");
     fakeObsStop();
     printf("%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
+}
+
+int idleBench(const char *path)
+{
+    Plugin plugin;
+    if (!fakeObsStart()) return 1;
+    fakeObsSetCanvas(1920, 1080, false);
+    if (!plugin.load(path)) return 1;
+    fakeObsRenderFrame(0x123456);
+    fakeObsIdleBatch(10000);
+    const auto before = fakeObsCanvasQueries();
+    constexpr unsigned count = 100000;
+    std::vector<std::int64_t> times;
+    for (int i = 0; i < 21; ++i) times.push_back(fakeObsIdleBatch(count));
+    std::sort(times.begin(), times.end());
+    printf("idle median %.2f ns/callback, %u canvas queries for %zu callbacks\n",
+           static_cast<double>(times[times.size() / 2]) / count,
+           fakeObsCanvasQueries() - before, times.size() * count);
+    plugin.unload();
+    fakeObsStop();
+    return 0;
 }
 
 int run(int argc, char **argv)
@@ -234,6 +303,11 @@ int run(int argc, char **argv)
     const auto started = std::chrono::steady_clock::now();
     auto next = started;
     std::vector<std::int64_t> costs;
+    // 每帧 800 个采样点，60 fps 时为 48 kHz。三帧正好是 22 个完整周期。
+    float tone[2400 * 2];
+    for (int i = 0; i < 2400; ++i) {
+        tone[2 * i] = tone[2 * i + 1] = 0.1f * std::sin(6.2831853f * 440 * i / 48000);
+    }
     bool resized = false;
     while (true) {
         const double elapsed =
@@ -246,6 +320,7 @@ int run(int argc, char **argv)
             fakeObsSetCanvas(1280, 720, hdr);
         }
         costs.push_back(fakeObsRenderFrame(kColors[static_cast<int>(elapsed) % 4]));
+        fakeObsMix(tone + ((costs.size() - 1) % 3) * 1600, 800);
         next += interval;
         std::this_thread::sleep_until(next);
     }
@@ -264,12 +339,15 @@ int run(int argc, char **argv)
 int main(int argc, char **argv)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc >= 3 && strcmp(argv[1], "--idle-bench") == 0) {
+        return idleBench(argv[2]);
+    }
     if (argc >= 3 && strcmp(argv[1], "--self-test") == 0) {
         return selfTest(argv[2]);
     }
     if (argc >= 4 && strcmp(argv[1], "--run") == 0) {
         return run(argc, argv);
     }
-    printf("usage: fake-obs-host --self-test <plugin.dll> | --run <plugin.dll> <seconds> [WxH] [hdr]\n");
+    printf("usage: fake-obs-host --self-test <plugin.dll> | --idle-bench <plugin.dll> | --run <plugin.dll> <seconds> [WxH] [hdr]\n");
     return 2;
 }

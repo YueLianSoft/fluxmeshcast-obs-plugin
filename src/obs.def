@@ -2,6 +2,8 @@
 ; 插件新用到 libobs 函数时在这里补上。
 LIBRARY obs
 EXPORTS
+    obs_add_raw_audio_callback
+    obs_remove_raw_audio_callback
     blog
     gs_get_device_obj
     gs_get_device_type
