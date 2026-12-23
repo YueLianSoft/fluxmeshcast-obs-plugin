@@ -59,6 +59,14 @@ private:
     SECURITY_ATTRIBUTES attributes_{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};
 };
 
+void onAudio(void *param, size_t, audio_data *data)
+{
+    if (data && data->data[0]) {
+        static_cast<fmc_obs::AudioBlock *>(param)->publish(
+            reinterpret_cast<const float *>(data->data[0]), data->frames);
+    }
+}
+
 std::uint64_t adapterLuid(ID3D11Device *device)
 {
     ComPtr<IDXGIDevice> dxgiDevice;
@@ -128,6 +136,20 @@ bool Publisher::openChannel()
         }
         ReleaseMutex(owner_);
         return false;
+    }
+
+    using namespace fmc_obs;
+    audioMapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, security.get(),
+                                       PAGE_READWRITE, 0, sizeof(AudioBlock), kAudioMapping);
+    if (audioMapping_) {
+        audio_ = static_cast<AudioBlock *>(
+            MapViewOfFile(audioMapping_, FILE_MAP_WRITE, 0, 0, sizeof(AudioBlock)));
+        if (audio_) {
+            InterlockedIncrement(&audio_->generation);
+            InterlockedExchange(&audio_->sequence, 0);
+            InterlockedExchange64(&audio_->frames, 0);
+            InterlockedExchange64(&audio_->consumerTickMs, 0);
+        }
     }
 
     // 客户端可能仍持有上一个 OBS 留下的映射：沿用其中的代数和顺序锁，
@@ -265,6 +287,19 @@ void Publisher::onFrameRendered()
     const ULONGLONG now = GetTickCount64();
     InterlockedExchange64(&block_->producerTickMs, static_cast<LONG64>(now));
 
+    if (audio_) {
+        InterlockedExchange64(&audio_->producerTickMs, static_cast<LONG64>(now));
+        const bool wanted = fmc_obs::isRecent(fmc_obs::readShared(audio_->consumerTickMs),
+                                               fmc_obs::kConsumerTimeoutMs);
+        if (wanted && !audioConnected_) {
+            const audio_convert_info format{48000, AUDIO_FORMAT_FLOAT, SPEAKERS_STEREO, false};
+            obs_add_raw_audio_callback(0, &format, onAudio, audio_);
+        } else if (!wanted && audioConnected_) {
+            obs_remove_raw_audio_callback(0, onAudio, audio_);
+        }
+        audioConnected_ = wanted;
+    }
+
     if (gs_get_device_type() != GS_DEVICE_DIRECT3D_11) {
         setState(State::UnsupportedRenderer);
         return;
@@ -326,6 +361,13 @@ void Publisher::onFrameRendered()
 
 void Publisher::close()
 {
+    if (audio_) {
+        if (audioConnected_) obs_remove_raw_audio_callback(0, onAudio, audio_);
+        audioConnected_ = false;
+        InterlockedExchange64(&audio_->producerTickMs, 0);
+        UnmapViewOfFile(audio_);
+        audio_ = nullptr;
+    }
     if (block_ != nullptr) {
         releaseTextures();
         InterlockedExchange64(&block_->producerTickMs, 0);
@@ -334,7 +376,7 @@ void Publisher::close()
         UnmapViewOfFile(block_);
         block_ = nullptr;
     }
-    for (HANDLE *handle : {&mapping_, &frameEvent_, &owner_}) {
+    for (HANDLE *handle : {&audioMapping_, &mapping_, &frameEvent_, &owner_}) {
         if (*handle != nullptr) {
             CloseHandle(*handle);
             *handle = nullptr;

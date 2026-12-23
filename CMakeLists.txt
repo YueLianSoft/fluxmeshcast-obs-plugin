@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(fluxmeshcast-obs VERSION 0.1.0 LANGUAGES C CXX)
+project(fluxmeshcast-obs VERSION 0.2.0 LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "fluxmeshcast-obs 只支持用 MSVC 在 Windows 上构建")
@@ -35,6 +35,7 @@ add_custom_command(
 add_custom_target(obs_import DEPENDS "${obs_import_lib}")
 
 add_library(fluxmeshcast-obs MODULE
+    src/fmc_obs_audio.h
     src/fmc_obs_protocol.h
     src/plugin.cpp
     src/publisher.cpp

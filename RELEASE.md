@@ -1,1 +1,1 @@
-首次发布，支持在 FluxMeshCast 中采集 OBS 的 SDR 节目画面。
+新增 OBS 混音共享。Pro 用户可在 FluxMeshCast 的声音来源中选择 OBS 混音，独立共享第 1 音轨，无需推流或录制。

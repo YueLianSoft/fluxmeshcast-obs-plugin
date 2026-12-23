@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// 把 OBS 主画布逐帧复制到共享纹理，供 FluxMeshCast 读取。
+// 按需共享 OBS 主画布和第 1 音轨，供 FluxMeshCast 读取。
 #include "publisher.h"
 
 #include <obs-module.h>
@@ -28,7 +28,7 @@ MODULE_EXPORT const char *obs_module_name(void)
 
 MODULE_EXPORT const char *obs_module_description(void)
 {
-    return "Shares the OBS program output with FluxMeshCast on this PC";
+    return "Shares OBS program video and audio with FluxMeshCast on this PC";
 }
 
 bool obs_module_load(void)

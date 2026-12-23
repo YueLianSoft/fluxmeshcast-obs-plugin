@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "fmc_obs_protocol.h"
+#include "fmc_obs_audio.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -32,6 +32,9 @@ private:
     bool createTextures(ID3D11Device *device, UINT width, UINT height);
     void copyFrame(ID3D11Texture2D *source);
 
+    fmc_obs::AudioBlock *audio_ = nullptr;
+    bool audioConnected_ = false;
+    HANDLE audioMapping_ = nullptr;
     HANDLE owner_ = nullptr;
     HANDLE mapping_ = nullptr;
     HANDLE frameEvent_ = nullptr;

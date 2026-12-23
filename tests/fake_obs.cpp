@@ -2,6 +2,7 @@
 //
 // 只实现插件用到的 libobs 函数，背后是一台真实的 D3D11 设备。
 #include "fake_obs.h"
+#include <media-io/audio-io.h>
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -25,6 +26,35 @@ std::recursive_mutex g_graphics;
 std::vector<std::pair<Rendered, void *>> g_callbacks;
 std::uint64_t g_videoTime = 0;
 } // namespace
+
+static audio_output_callback_t mixCallback = nullptr;
+static void *mixParam = nullptr;
+
+FAKE_EXPORT void obs_add_raw_audio_callback(size_t track, const audio_convert_info *format,
+                                            audio_output_callback_t callback, void *param)
+{
+    if (!track && format->samples_per_sec == 48000 && format->format == AUDIO_FORMAT_FLOAT
+        && format->speakers == SPEAKERS_STEREO) {
+        mixCallback = callback;
+        mixParam = param;
+    }
+}
+
+FAKE_EXPORT void obs_remove_raw_audio_callback(size_t track, audio_output_callback_t callback,
+                                               void *param)
+{
+    if (!track && callback == mixCallback && param == mixParam) mixCallback = nullptr;
+}
+
+bool fakeObsMix(float *samples, unsigned frames)
+{
+    if (!mixCallback) return false;
+    audio_data data{};
+    data.frames = frames;
+    data.data[0] = reinterpret_cast<uint8_t *>(samples);
+    mixCallback(mixParam, 0, &data);
+    return true;
+}
 
 FAKE_EXPORT void blog(int, const char *format, ...)
 {

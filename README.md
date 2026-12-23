@@ -6,6 +6,7 @@ OBS Studio 插件：把 OBS 主画布（节目输出）直接送给本机的 Flu
 
 1. 退出 OBS，运行官网提供的 EXE 安装程序。便携版解压 ZIP 到 OBS 根目录。源码构建后也可运行 `scripts\install.ps1`。
 2. 启动 OBS，再打开 FluxMeshCast 的共享页，在“显示器”标签里选择“OBS 画面”。列表里没有时点“刷新”。
+3. 在 FluxMeshCast 的“声音来源”中选择“OBS 混音”（Pro），即可独立共享 OBS 第 1 音轨。请在高级音频属性中勾选要共享的来源。
 
 便携模式的 OBS 只加载自己目录里的插件，安装时加 `-PortableObs <OBS 根目录>`。
 
@@ -15,7 +16,6 @@ OBS Studio 插件：把 OBS 主画布（节目输出）直接送给本机的 Flu
 
 ## 当前限制
 
-- 只传画面，不传 OBS 的混音。声音仍由 FluxMeshCast 采集系统声音或指定应用。
 - 只支持 SDR 画布（8 位）。HDR 画布会在 FluxMeshCast 里提示不支持。
 - 传的是画布分辨率，不是“输出（缩放）分辨率”。
 - 同时开多个 OBS 时，只有先启动的那个提供画面。
@@ -23,6 +23,8 @@ OBS Studio 插件：把 OBS 主画布（节目输出）直接送给本机的 Flu
 ## 工作方式
 
 OBS 每渲染完一帧，插件就在显卡内把画面拷进三张共享纹理之一，再通过共享内存通知 FluxMeshCast。FluxMeshCast 没有在读时不拷贝；它占着某张纹理时插件改用另一张，不会让 OBS 等待。协议见 `src/fmc_obs_protocol.h`。
+
+声音通过独立的共享内存传输（`src/fmc_obs_audio.h`）。仅在客户端请求时订阅第 1 音轨，输出 48 kHz 立体声。测试程序的 --run 模式提供 440 Hz 测试音。
 
 ## 构建与测试
 
